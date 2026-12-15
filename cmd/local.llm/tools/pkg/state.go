@@ -119,7 +119,7 @@ func (s State) Delegate(ctx context.Context, arguments json.RawMessage) ([]serve
 	}
 	text += footer
 
-	if text != "" && ((resp.ReasoningContent != nil && *resp.ReasoningContent != "") || (resp.Reasoning != nil && *resp.Reasoning != "")) {
+	if text == "" && ((resp.ReasoningContent != nil && *resp.ReasoningContent != "") || (resp.Reasoning != nil && *resp.Reasoning != "")) {
 		return nil, fmt.Errorf(
 			"%v spent all %v max_tokens on reasoning and wrote no answer. Raise max_tokens or lower reasoning_effort.",
 			del.Model,

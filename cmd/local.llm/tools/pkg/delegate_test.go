@@ -45,27 +45,42 @@ func TestDelegateReturnsTheAnswerNotTheRawCompletion(t *testing.T) {
 	}
 }
 
-// A response carrying reasoning but no reasoning_content used to dereference a
-// nil pointer inside the guard.
-func TestDelegateReasoningGuardWithoutReasoningContent(t *testing.T) {
-	s := delegateState(t, `{"model":"gemma","choices":[{"message":{"content":"PONG"}}],"reasoning":"thought it through","usage":{"prompt_tokens":9,"completion_tokens":30}}`)
+// A completion that spent its whole budget on reasoning has no answer to hand
+// back, so the call fails instead of returning an empty text block.
+func TestDelegateRejectsReasoningWithoutAnswer(t *testing.T) {
+	s := delegateState(t, `{"model":"gemma","choices":[{"message":{"content":""}}],"reasoning":"thought it through","usage":{"prompt_tokens":9,"completion_tokens":30}}`)
 	_, err := s.Delegate(context.Background(), json.RawMessage(`{"prompt":"ping","model":"gemma","max_tokens":30}`))
 	if err == nil {
-		t.Fatal("an answer alongside reasoning should trip the guard")
+		t.Fatal("reasoning with no answer should trip the guard")
 	}
 	if !strings.Contains(err.Error(), "30") {
 		t.Fatalf("the error should name the max_tokens sent, not a pointer address, got %q", err)
 	}
 }
 
-func TestDelegateReasoningGuardWithReasoningContent(t *testing.T) {
-	s := delegateState(t, `{"model":"gemma","choices":[{"message":{"content":"PONG"}}],"reasoning_content":"thought it through","usage":{"prompt_tokens":9,"completion_tokens":30}}`)
+// reasoning_content is the other field carrying reasoning, and must guard the
+// same way. An unset max_tokens reports the default actually sent.
+func TestDelegateRejectsReasoningContentWithoutAnswer(t *testing.T) {
+	s := delegateState(t, `{"model":"gemma","choices":[{"message":{"content":""}}],"reasoning_content":"thought it through","usage":{"prompt_tokens":9,"completion_tokens":30}}`)
 	_, err := s.Delegate(context.Background(), json.RawMessage(`{"prompt":"ping","model":"gemma"}`))
 	if err == nil {
-		t.Fatal("reasoning_content should trip the guard too")
+		t.Fatal("reasoning_content with no answer should trip the guard too")
 	}
 	if !strings.Contains(err.Error(), "1024") {
 		t.Fatalf("an unset max_tokens should report the default it sent, got %q", err)
+	}
+}
+
+// An answer that happens to carry reasoning is a good result, not a budget
+// overrun. The guard used to reject exactly this case.
+func TestDelegateAcceptsAnswerAlongsideReasoning(t *testing.T) {
+	s := delegateState(t, `{"model":"gemma","choices":[{"message":{"content":"PONG"}}],"reasoning":"thought it through","usage":{"prompt_tokens":9,"completion_tokens":30}}`)
+	content, err := s.Delegate(context.Background(), json.RawMessage(`{"prompt":"ping","model":"gemma","max_tokens":30}`))
+	if err != nil {
+		t.Fatalf("an answer alongside reasoning must not be rejected: %v", err)
+	}
+	if content[0].Text != "PONG" {
+		t.Fatalf("the answer should come through intact, got %q", content[0].Text)
 	}
 }
 
