@@ -1,0 +1,8 @@
+panic: fetching decode_tps stats from https://grafana.deerlord.media/mcp/query: http 403 from https://grafana.deerlord.media/mcp/query?query=sum+by+%28model%29+%28rate%28local_gateway_decode_tokens_total%5B1d%5D%29+%2F+rate%28local_gateway_decode_seconds_total%5B1d%5D%29%29: forbidden: host not allowed
+	
+
+goroutine 1 [running]:
+main.config()
+	/src/local-mcp/cmd/local.llm/config.go:20 +0x3f0
+main.main()
+	/src/local-mcp/cmd/local.llm/main.go:9 +0x1f
