@@ -1,0 +1,5 @@
+.crush
+AGENTS.md
+profiles/
+*.test
+bin/
