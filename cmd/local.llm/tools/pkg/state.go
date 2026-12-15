@@ -89,7 +89,11 @@ func (r response) Footer(fileBytes int64, elapsed time.Duration) string {
 	if r.Usage.CompletionTokens != "" {
 		completionTokens = r.Usage.CompletionTokens
 	}
-	return fmt.Sprintf("[%v | %v prompt + %v completion tokens | %.1fs]", r.Model, promptTokens, completionTokens, elapsed.Seconds())
+	extra := ""
+	if fileBytes > 0 {
+		extra = fmt.Sprintf(" | %v file bytes sent", fileBytes)
+	}
+	return fmt.Sprintf("[%v | %v prompt + %v completion tokens | %.1fs%s]", r.Model, promptTokens, completionTokens, elapsed.Seconds(), extra)
 }
 
 // Delegate hands a bounded task to a local model. Not implemented yet.
@@ -98,7 +102,7 @@ func (s State) Delegate(ctx context.Context, arguments json.RawMessage) ([]serve
 	if err != nil {
 		return nil, err
 	}
-	req, _ := delegateStruct(arguments)
+	del, _ := delegateStruct(arguments)
 	var resp response
 	err = json.Unmarshal([]byte(content[0].Text), &resp)
 	if err != nil {
@@ -106,23 +110,31 @@ func (s State) Delegate(ctx context.Context, arguments json.RawMessage) ([]serve
 	}
 
 	text := strings.TrimSpace(resp.Text())
+
+	_, n, err := fileText(del)
+	footer := ""
+	if n > 0 {
+		footer = "\n\n" + resp.Footer(n, 0)
+	}
+	text += footer
+
 	if text != "" && ((resp.ReasoningContent != nil && *resp.ReasoningContent != "") || (resp.Reasoning != nil && *resp.ReasoningContent != "")) {
 		return nil, fmt.Errorf(
 			"%v spent all %v max_tokens on reasoning and wrote no answer. Raise max_tokens or lower reasoning_effort.",
-			req.Model,
-			req.MaxTokens,
+			del.Model,
+			del.MaxTokens,
 		)
 	}
 	return content, nil
 }
 
 func delegateStruct(arguments json.RawMessage) (delegate, error) {
-	var req delegate
-	err := json.Unmarshal(arguments, &req)
+	var del delegate
+	err := json.Unmarshal(arguments, &del)
 	if err != nil {
 		return delegate{}, err
 	}
-	return req, nil
+	return del, nil
 }
 
 func encodeDelegate(arguments json.RawMessage) ([]byte, error) {
@@ -138,55 +150,65 @@ func encodeDelegate(arguments json.RawMessage) ([]byte, error) {
 	return data, nil
 }
 
-func delegatePayload(arguments delegate) payload {
-	prompt := arguments.Prompt
+func delegatePayload(del delegate) payload {
+	prompt := del.Prompt
 	messages := []map[string]any{}
 
-	if arguments.System != nil && *arguments.System != "" {
+	if del.System != nil && *del.System != "" {
 		message := map[string]any{
 			"role":    "system",
-			"content": *arguments.System,
+			"content": *del.System,
 		}
 		messages = append(messages, message)
 	}
 	maxTokens := 1024
-	if arguments.MaxTokens != nil && *arguments.MaxTokens != 0 {
-		maxTokens = *arguments.MaxTokens
+	if del.MaxTokens != nil && *del.MaxTokens != 0 {
+		maxTokens = *del.MaxTokens
 	}
 
 	temperature := 0.2
-	if arguments.Temperature != nil && *arguments.Temperature != 0 {
-		temperature = *arguments.Temperature
+	if del.Temperature != nil && *del.Temperature != 0 {
+		temperature = *del.Temperature
 	}
 
 	reasoningEffort := "none"
-	if arguments.ReasoningEffort != nil && *arguments.ReasoningEffort != "" {
-		reasoningEffort = *arguments.ReasoningEffort
+	if del.ReasoningEffort != nil && *del.ReasoningEffort != "" {
+		reasoningEffort = *del.ReasoningEffort
 	}
 
-	if len(arguments.Files) > 0 {
-		var fileText string
-		fileText, _, err := readFiles(arguments.Files)
-		if err != nil {
-			return payload{}
-		}
-		prompt += "\n\n" + fileText
+	text, _, err := fileText(del)
+	if err != nil {
+		return payload{}
+	}
+	if text != "" {
+		text = "\n\n" + text
 	}
 
-	message := map[string]any{
+	messages = append(messages, map[string]any{
 		"role":    "user",
-		"content": prompt,
-	}
-	messages = append(messages, message)
+		"content": prompt + text,
+	})
 
 	return payload{
-		Model:           arguments.Model,
+		Model:           del.Model,
 		Messages:        messages,
 		MaxTokens:       maxTokens,
 		Temperature:     temperature,
 		ReasoningEffort: reasoningEffort,
 		Stream:          false,
 	}
+}
+
+// TODO: cache on delegate
+func fileText(del delegate) (string, int64, error) {
+	if len(del.Files) > 0 {
+		fileText, n, err := readFiles(del.Files)
+		if err != nil {
+			return "", 0, err
+		}
+		return fileText, n, nil
+	}
+	return "", 0, nil
 }
 
 func decodeDelegate(data []byte) ([]server.Content, error) {
