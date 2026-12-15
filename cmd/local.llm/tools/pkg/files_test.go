@@ -111,6 +111,10 @@ func TestReadFilesExpandsTildePaths(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	p := writeTempFile(t, dir, "tilde.txt", "hi")
+	home, herr := os.UserHomeDir()
+	full := expandUser("~/tilde.txt")
+	_, statErr := os.Stat(full)
+	t.Logf("dir=%q home=%q herr=%v envHOME=%q full=%q p=%q statErr=%v", dir, home, herr, os.Getenv("HOME"), full, p, statErr)
 
 	got, total, err := readFiles([]string{"~/tilde.txt"})
 	if err != nil {

@@ -3,7 +3,6 @@ package pkg
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -74,6 +73,13 @@ type response struct {
 	} `json:"usage"`
 }
 
+func (r response) Text() string {
+	if len(r.Choices) == 0 {
+		return ""
+	}
+	return r.Choices[0].Message.Content
+}
+
 func (r response) Footer(fileBytes int64, elapsed time.Duration) string {
 	promptTokens := "?"
 	completionTokens := "?"
@@ -92,12 +98,35 @@ func (s State) Delegate(ctx context.Context, arguments json.RawMessage) ([]serve
 	if err != nil {
 		return nil, err
 	}
+	req, _ := delegateStruct(arguments)
+	var resp response
+	err = json.Unmarshal([]byte(content[0].Text), &resp)
+	if err != nil {
+		return nil, err
+	}
+
+	text := strings.TrimSpace(resp.Text())
+	if text != "" && ((resp.ReasoningContent != nil && *resp.ReasoningContent != "") || (resp.Reasoning != nil && *resp.ReasoningContent != "")) {
+		return nil, fmt.Errorf(
+			"%v spent all %v max_tokens on reasoning and wrote no answer. Raise max_tokens or lower reasoning_effort.",
+			req.Model,
+			req.MaxTokens,
+		)
+	}
 	return content, nil
 }
 
-func encodeDelegate(arguments json.RawMessage) ([]byte, error) {
+func delegateStruct(arguments json.RawMessage) (delegate, error) {
 	var req delegate
 	err := json.Unmarshal(arguments, &req)
+	if err != nil {
+		return delegate{}, err
+	}
+	return req, nil
+}
+
+func encodeDelegate(arguments json.RawMessage) ([]byte, error) {
+	req, err := delegateStruct(arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -166,13 +195,10 @@ func decodeDelegate(data []byte) ([]server.Content, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(resp.Choices) == 0 {
-		return nil, errors.New("no choices in decoded response")
-	}
-	content := resp.Choices[0].Message.Content
+
 	return []server.Content{
 		{Type: "text",
-			Text: fmt.Sprintf("%s\n\n%s", content, resp.Footer(0, 0)),
+			Text: string(data),
 		}}, nil
 }
 

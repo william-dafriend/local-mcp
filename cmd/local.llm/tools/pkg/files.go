@@ -49,7 +49,7 @@ func readFiles(paths []string) (string, int64, error) {
 		if total > maxTotalFileBytes {
 			return "", 0, fmt.Errorf("Files total over %d bytes (1 MB) at %s. %s Send fewer files or excerpts.", maxTotalFileBytes, path, prefillNote)
 		}
-		found = append(found, path)
+		found = append(found, full)
 	}
 	for i, full := range found {
 		data, err := os.ReadFile(full)
