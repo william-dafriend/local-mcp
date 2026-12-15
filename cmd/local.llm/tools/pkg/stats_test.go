@@ -116,6 +116,39 @@ func TestFetchStatsNamesTheStatThatFailed(t *testing.T) {
 	}
 }
 
+// TestGetModelsWithDetailsSurvivesARejectedGateway is the startup contract: a
+// gateway that answers nothing must not stop the server from listing the
+// models the mesh serves.
+func TestGetModelsWithDetailsSurvivesARejectedGateway(t *testing.T) {
+	mesh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Write([]byte(`{"data":[{"id":"qwen4"}]}`))
+	}))
+	defer mesh.Close()
+
+	gateway := statsServer(t, map[string]string{
+		"decode_tps": `forbidden: host not allowed`,
+	}, http.StatusForbidden)
+	defer gateway.Close()
+
+	s := State{
+		client:         mesh.Client(),
+		modelsUrl:      mesh.URL,
+		detailsUrl:     gateway.URL,
+		detailsHeaders: http.Header{"Authorization": []string{"Bearer tok"}},
+	}
+
+	models, err := s.GetModelsWithDetails(context.Background())
+	if err != nil {
+		t.Fatalf("a rejected gateway should not fail the listing, got %v", err)
+	}
+	if len(models) != 1 || models[0].ID != "qwen4" {
+		t.Fatalf("the models the mesh serves should come back, got %v", models)
+	}
+	if len(models[0].Stats) != 0 {
+		t.Fatalf("a rejected gateway should leave models without stats, got %v", models[0].Stats)
+	}
+}
+
 func TestResolveLabelPrefersTheExactId(t *testing.T) {
 	labels := []string{"qwen25-vl-32b", "qwen4"}
 	if got := resolveLabel("qwen4", "", labels); got != "qwen4" {

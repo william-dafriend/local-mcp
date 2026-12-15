@@ -263,17 +263,17 @@ func (s State) WithModels(models []Model) State {
 }
 
 // GetModelsWithDetails fetches the models the mesh serves and merges their
-// runtime stats into each one.
+// runtime stats into each one. Stats are enrichment, not a requirement: a
+// gateway that cannot answer leaves the models without stats rather than
+// failing the call, so startup and list_models still report what the mesh
+// serves when the gateway is unreachable.
 func (s State) GetModelsWithDetails(ctx context.Context) ([]Model, error) {
 	models, err := fetchModels(ctx, s.client, s.modelsUrl)
 	if err != nil {
 		return nil, err
 	}
 
-	stats, err := fetchStats(ctx, s)
-	if err != nil {
-		return nil, err
-	}
+	stats, _ := fetchStats(ctx, s)
 
 	models, err = withStats(models, stats)
 	if err != nil {
