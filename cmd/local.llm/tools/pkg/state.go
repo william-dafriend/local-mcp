@@ -36,23 +36,35 @@ func NewState() State {
 	}
 }
 
+// Delegate hands a bounded task to a local model. Not implemented yet.
 func (s State) Delegate(ctx context.Context, arguments json.RawMessage) ([]server.Content, error) {
 	return nil, nil
 }
 
+// ListModels answers the list_models tool with the models the mesh serves.
+// The model cache lives on this State: the tool handler closure holds the one
+// *State the server uses, so every call shares its cache for the server's
+// lifetime and refreshes it only when the held list is older than the TTL.
 func (s *State) ListModels(ctx context.Context, arguments json.RawMessage) ([]server.Content, error) {
 	if !freshCache(s.cache, time.Now()) {
 		models, err := s.GetModelsWithDetails(ctx)
 		if err != nil {
 			return nil, err
 		}
-		s.cache = s.WithCache(nextCache(models, time.Now())).cache
-		// mark cache as fresh
+		s.cache = nextCache(models, time.Now())
 	}
-	// TODO: how to thread state properly
 	return modelsToContent(s.cache.models), nil
 }
 
+// WithModels returns a copy of the state whose model cache holds models as of
+// now, so startup can warm the cache before the first list_models call.
+func (s State) WithModels(models []Model) State {
+	s.cache = nextCache(models, time.Now())
+	return s
+}
+
+// GetModelsWithDetails fetches the models the mesh serves and merges their
+// runtime stats into each one.
 func (s State) GetModelsWithDetails(ctx context.Context) ([]Model, error) {
 	models, err := fetchModels(ctx, s.client, s.modelsUrl)
 	if err != nil {

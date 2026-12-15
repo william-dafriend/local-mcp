@@ -19,11 +19,12 @@ func config() server.Config {
 	if err != nil {
 		panic(err)
 	}
+	state = state.WithModels(models)
 	port := settings.MetricsPort()
 	config := server.Config{
 		ServerName:    NAME,
 		ServerVersion: VERSION,
-		Tools:         Tools(models, state),
+		Tools:         Tools(&state),
 	}
 	return server.WithMetrics(config, port)
 }
