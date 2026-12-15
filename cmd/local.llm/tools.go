@@ -12,7 +12,7 @@ import (
 // the model cache: the ListModels handler closure holds it for the server's
 // lifetime, so repeated calls share one cache.
 func Tools(s *pkg.State) []server.Tool {
-	models, err := s.GetModelsWithDetails(context.Background())
+	models, err := s.Models(context.Background())
 	if err != nil {
 		panic(err)
 	}

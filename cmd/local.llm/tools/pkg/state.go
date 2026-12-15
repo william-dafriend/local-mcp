@@ -68,8 +68,8 @@ type response struct {
 	ReasoningContent *string `json:"reasoning_content,omitempty"`
 	Reasoning        *string `json:"reasoning,omitempty"`
 	Usage            struct {
-		PromptTokens     string `json:"prompt_tokens"`
-		CompletionTokens string `json:"completion_tokens"`
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
 	} `json:"usage"`
 }
 
@@ -83,11 +83,11 @@ func (r response) Text() string {
 func (r response) Footer(fileBytes int64, elapsed time.Duration) string {
 	promptTokens := "?"
 	completionTokens := "?"
-	if r.Usage.PromptTokens != "" {
-		promptTokens = r.Usage.PromptTokens
+	if r.Usage.PromptTokens > 0 {
+		promptTokens = fmt.Sprint(r.Usage.PromptTokens)
 	}
-	if r.Usage.CompletionTokens != "" {
-		completionTokens = r.Usage.CompletionTokens
+	if r.Usage.CompletionTokens > 0 {
+		completionTokens = fmt.Sprint(r.Usage.CompletionTokens)
 	}
 	extra := ""
 	if fileBytes > 0 {
@@ -96,7 +96,8 @@ func (r response) Footer(fileBytes int64, elapsed time.Duration) string {
 	return fmt.Sprintf("[%v | %v prompt + %v completion tokens | %.1fs%s]", r.Model, promptTokens, completionTokens, elapsed.Seconds(), extra)
 }
 
-// Delegate hands a bounded task to a local model. Not implemented yet.
+// Delegate hands a bounded, self-contained task to a model on the mesh and
+// returns the model's answer as a single text block.
 func (s State) Delegate(ctx context.Context, arguments json.RawMessage) ([]server.Content, error) {
 	content, err := request.Post(ctx, s.client, s.delegateUrl, arguments, encodeDelegate, settings.MAXSIZE, decodeDelegate)
 	if err != nil {
@@ -118,14 +119,14 @@ func (s State) Delegate(ctx context.Context, arguments json.RawMessage) ([]serve
 	}
 	text += footer
 
-	if text != "" && ((resp.ReasoningContent != nil && *resp.ReasoningContent != "") || (resp.Reasoning != nil && *resp.ReasoningContent != "")) {
+	if text != "" && ((resp.ReasoningContent != nil && *resp.ReasoningContent != "") || (resp.Reasoning != nil && *resp.Reasoning != "")) {
 		return nil, fmt.Errorf(
 			"%v spent all %v max_tokens on reasoning and wrote no answer. Raise max_tokens or lower reasoning_effort.",
 			del.Model,
-			del.MaxTokens,
+			effectiveMaxTokens(del),
 		)
 	}
-	return content, nil
+	return []server.Content{{Type: "text", Text: text}}, nil
 }
 
 func delegateStruct(arguments json.RawMessage) (delegate, error) {
@@ -143,14 +144,18 @@ func encodeDelegate(arguments json.RawMessage) ([]byte, error) {
 		return nil, err
 	}
 
-	data, err := json.Marshal(delegatePayload(req))
+	p, err := delegatePayload(req)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(p)
 	if err != nil {
 		return nil, err
 	}
 	return data, nil
 }
 
-func delegatePayload(del delegate) payload {
+func delegatePayload(del delegate) (payload, error) {
 	prompt := del.Prompt
 	messages := []map[string]any{}
 
@@ -161,10 +166,7 @@ func delegatePayload(del delegate) payload {
 		}
 		messages = append(messages, message)
 	}
-	maxTokens := 1024
-	if del.MaxTokens != nil && *del.MaxTokens != 0 {
-		maxTokens = *del.MaxTokens
-	}
+	maxTokens := effectiveMaxTokens(del)
 
 	temperature := 0.2
 	if del.Temperature != nil && *del.Temperature != 0 {
@@ -178,7 +180,7 @@ func delegatePayload(del delegate) payload {
 
 	text, _, err := fileText(del)
 	if err != nil {
-		return payload{}
+		return payload{}, fmt.Errorf("reading files for delegate: %w", err)
 	}
 	if text != "" {
 		text = "\n\n" + text
@@ -196,7 +198,16 @@ func delegatePayload(del delegate) payload {
 		Temperature:     temperature,
 		ReasoningEffort: reasoningEffort,
 		Stream:          false,
+	}, nil
+}
+
+// effectiveMaxTokens is the token ceiling the mesh actually receives for this
+// request: the caller's value when set, otherwise the default.
+func effectiveMaxTokens(del delegate) int {
+	if del.MaxTokens != nil && *del.MaxTokens != 0 {
+		return *del.MaxTokens
 	}
+	return 1024
 }
 
 // TODO: cache on delegate
@@ -229,6 +240,11 @@ func decodeDelegate(data []byte) ([]server.Content, error) {
 // *State the server uses, so every call shares its cache for the server's
 // lifetime and refreshes it only when the held list is older than the TTL.
 func (s *State) ListModels(ctx context.Context, arguments json.RawMessage) ([]server.Content, error) {
+	models, _ := s.Models(ctx)
+	return modelsToContent(models), nil
+}
+
+func (s *State) Models(ctx context.Context) ([]Model, error) {
 	if !freshCache(s.cache, time.Now()) {
 		models, err := s.GetModelsWithDetails(ctx)
 		if err != nil {
@@ -236,7 +252,7 @@ func (s *State) ListModels(ctx context.Context, arguments json.RawMessage) ([]se
 		}
 		s.cache = nextCache(models, time.Now())
 	}
-	return modelsToContent(s.cache.models), nil
+	return s.cache.models, nil
 }
 
 // WithModels returns a copy of the state whose model cache holds models as of
