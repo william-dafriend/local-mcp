@@ -51,13 +51,12 @@ func readFiles(paths []string) (string, int64, error) {
 		}
 		found = append(found, full)
 	}
-	for i, full := range found {
+	for _, full := range found {
 		data, err := os.ReadFile(full)
-		path := paths[i]
 		if err != nil {
-			return "", 0, cannotRead(path, err)
+			return "", 0, cannotRead(full, err)
 		}
-		blocks = append(blocks, fencedBlock(path, decodeUTF8(data)))
+		blocks = append(blocks, fencedBlock(full, decodeUTF8(data)))
 	}
 	return strings.Join(blocks, "\n\n"), total, nil
 }
