@@ -3,6 +3,7 @@ package pkg
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/william-dafriend/local-mcp/internal/pkg/request"
 	"github.com/william-dafriend/local-mcp/internal/pkg/server"
+	"github.com/william-dafriend/local-mcp/internal/pkg/settings"
 )
 
 // State carries the mesh client, the model cache, the model fetcher, and the
@@ -22,6 +24,7 @@ type State struct {
 	modelsUrl      string
 	detailsUrl     string
 	detailsHeaders http.Header
+	delegateUrl    string
 }
 
 // NewState builds the tools state: an HTTP client bounded by meshTimeout, an
@@ -33,12 +36,144 @@ func NewState() State {
 		modelsUrl:      modelsUrl(),
 		detailsUrl:     detailsUrl(),
 		detailsHeaders: detailsHeader(),
+		delegateUrl:    delegateUrl(),
 	}
+}
+
+type delegate struct {
+	Model           string   `json:"model"`
+	Prompt          string   `json:"prompt"`
+	System          *string  `json:"system,omitempty"`
+	MaxTokens       *int     `json:"max_tokens,omitempty"`
+	Temperature     *float64 `json:"temperature,omitempty"`
+	ReasoningEffort *string  `json:"reasoning_effort"`
+	Files           []string `json:"files"`
+}
+
+type payload struct {
+	Model           string           `json:"model"`
+	Messages        []map[string]any `json:"messages"`
+	MaxTokens       int              `json:"max_tokens"`
+	Temperature     float64          `json:"temperature"`
+	ReasoningEffort string           `json:"reasoning_effort"`
+	Stream          bool             `json:"stream"`
+}
+
+type response struct {
+	Model   string `json:"model"`
+	Choices []struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	} `json:"choices"`
+	ReasoningContent *string `json:"reasoning_content,omitempty"`
+	Reasoning        *string `json:"reasoning,omitempty"`
+	Usage            struct {
+		PromptTokens     string `json:"prompt_tokens"`
+		CompletionTokens string `json:"completion_tokens"`
+	} `json:"usage"`
+}
+
+func (r response) Footer(fileBytes int64, elapsed time.Duration) string {
+	promptTokens := "?"
+	completionTokens := "?"
+	if r.Usage.PromptTokens != "" {
+		promptTokens = r.Usage.PromptTokens
+	}
+	if r.Usage.CompletionTokens != "" {
+		completionTokens = r.Usage.CompletionTokens
+	}
+	return fmt.Sprintf("[%v | %v prompt + %v completion tokens | %.1fs]", r.Model, promptTokens, completionTokens, elapsed.Seconds())
 }
 
 // Delegate hands a bounded task to a local model. Not implemented yet.
 func (s State) Delegate(ctx context.Context, arguments json.RawMessage) ([]server.Content, error) {
-	return nil, nil
+	content, err := request.Post(ctx, s.client, s.delegateUrl, arguments, encodeDelegate, settings.MAXSIZE, decodeDelegate)
+	if err != nil {
+		return nil, err
+	}
+	return content, nil
+}
+
+func encodeDelegate(arguments json.RawMessage) ([]byte, error) {
+	var req delegate
+	err := json.Unmarshal(arguments, &req)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := json.Marshal(delegatePayload(req))
+	if err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+func delegatePayload(arguments delegate) payload {
+	prompt := arguments.Prompt
+	messages := []map[string]any{}
+
+	if arguments.System != nil && *arguments.System != "" {
+		message := map[string]any{
+			"role":    "system",
+			"content": *arguments.System,
+		}
+		messages = append(messages, message)
+	}
+	maxTokens := 1024
+	if arguments.MaxTokens != nil && *arguments.MaxTokens != 0 {
+		maxTokens = *arguments.MaxTokens
+	}
+
+	temperature := 0.2
+	if arguments.Temperature != nil && *arguments.Temperature != 0 {
+		temperature = *arguments.Temperature
+	}
+
+	reasoningEffort := "none"
+	if arguments.ReasoningEffort != nil && *arguments.ReasoningEffort != "" {
+		reasoningEffort = *arguments.ReasoningEffort
+	}
+
+	if len(arguments.Files) > 0 {
+		var fileText string
+		fileText, _, err := readFiles(arguments.Files)
+		if err != nil {
+			return payload{}
+		}
+		prompt += "\n\n" + fileText
+	}
+
+	message := map[string]any{
+		"role":    "user",
+		"content": prompt,
+	}
+	messages = append(messages, message)
+
+	return payload{
+		Model:           arguments.Model,
+		Messages:        messages,
+		MaxTokens:       maxTokens,
+		Temperature:     temperature,
+		ReasoningEffort: reasoningEffort,
+		Stream:          false,
+	}
+}
+
+func decodeDelegate(data []byte) ([]server.Content, error) {
+	var resp response
+	err := json.Unmarshal(data, &resp)
+	if err != nil {
+		return nil, err
+	}
+	if len(resp.Choices) == 0 {
+		return nil, errors.New("no choices in decoded response")
+	}
+	content := resp.Choices[0].Message.Content
+	return []server.Content{
+		{Type: "text",
+			Text: fmt.Sprintf("%s\n\n%s", content, resp.Footer(0, 0)),
+		}}, nil
 }
 
 // ListModels answers the list_models tool with the models the mesh serves.

@@ -14,6 +14,7 @@ const (
 	LOCAL_LLM_DETAILS_TOKEN = "LOCAL_LLM_DETAILS_TOKEN"
 	LOCAL_LLM_STATS_WINDOW  = "LOCAL_LLM_STATS_WINDOW"
 	modelsPath              = "/models"
+	delegatePath            = "/chat/completions"
 	queryPath               = "/query"
 	defaultStatsWindow      = 24 * time.Hour
 	statsWindowMaxDays      = 30
@@ -26,6 +27,10 @@ func meshUrl() string {
 // modelsUrl builds the mesh-llm URL that serves model details.
 func modelsUrl() string {
 	return strings.TrimSuffix(meshUrl(), "/") + modelsPath
+}
+
+func delegateUrl() string {
+	return strings.TrimSuffix(meshUrl(), "/") + delegatePath
 }
 
 // detailsUrl is the base of the Prometheus-compatible metrics API the stats
