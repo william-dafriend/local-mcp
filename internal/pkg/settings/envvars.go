@@ -6,5 +6,5 @@ const (
 )
 
 func MetricsPort() int {
-	return Optional(IntFromEnvVar(METRICS_PORT))
+	return Required(METRICS_PORT, IntFromEnvVar)
 }

@@ -62,7 +62,7 @@ func ExitCode(err error) int {
 
 func serveMetrics(ctx context.Context, cfg server.Config) {
 	if cfg.ListenerPort != 0 {
-		addr := prometheus.Url(cfg.ListenerPort)
+		addr := prometheus.Address(cfg.ListenerPort)
 		go func() {
 			log.Printf("metrics: listening on %q", addr)
 			if err := prometheus.Listen(ctx, addr); err != nil {
