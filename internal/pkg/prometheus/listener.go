@@ -3,7 +3,6 @@ package prometheus
 import (
 	"context"
 	"errors"
-	"log"
 	"net/http"
 	"time"
 
@@ -22,7 +21,6 @@ func Listen(ctx context.Context, addr string) error {
 	})
 	defer stop()
 
-	log.Printf("metrics listening on %s", addr)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

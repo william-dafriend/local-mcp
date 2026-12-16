@@ -19,7 +19,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -40,15 +39,8 @@ func Main(cfg server.Config) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-
-	if cfg.ListenerPort != 0 {
-		go prometheus.Listen(ctx, prometheus.Url(cfg.ListenerPort))
-	}
+	serveMetrics(ctx, cfg)
 	return serveUntil(ctx, cfg, os.Stderr)
-}
-
-func listenerUrl(port int) string {
-	return fmt.Sprintf("http://localhost:%v", port)
 }
 
 // Run builds the server from cfg and serves it on the process stdio until
@@ -66,6 +58,20 @@ func ExitCode(err error) int {
 		return 0
 	}
 	return 1
+}
+
+func serveMetrics(ctx context.Context, cfg server.Config) {
+	if cfg.ListenerPort != 0 {
+		addr := prometheus.Url(cfg.ListenerPort)
+		go func() {
+			log.Printf("metrics: listening on %q", addr)
+			if err := prometheus.Listen(ctx, addr); err != nil {
+				log.Printf("metrics: listener failed: %v", err)
+				return
+			}
+			log.Print("metrics: listener stopped")
+		}()
+	}
 }
 
 // serveUntil serves cfg and maps the outcome to an exit code. The stdio loop

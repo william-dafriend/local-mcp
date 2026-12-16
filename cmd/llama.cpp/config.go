@@ -14,11 +14,10 @@ const (
 
 func config() server.Config {
 	client := request.Client()
-	port := settings.MetricsPort()
-	return server.Config{
+	config := server.Config{
 		ServerName:    NAME,
 		ServerVersion: VERSION,
 		Tools:         Tools(pkg.NewState(client), pkg.MetricsState(client)),
-		ListenerPort:  port,
 	}
+	return server.WithMetrics(config, settings.MetricsPort())
 }

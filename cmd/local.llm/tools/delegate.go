@@ -25,11 +25,11 @@ func Delegate(models []pkg.Model, handler server.ToolHandler) server.Tool {
 
 // delegateTemplate is the delegate description with a slot for the models
 // the mesh serves.
-const delegateTemplate = "Hand a bounded, self-contained task to a local model on the home mesh to save Claude usage. " +
+const delegateTemplate = "Hand a bounded, self-contained task to a local model on the home mesh. " +
 	"Good for: summarize/extract/classify/reformat text you supply, boilerplate, first-pass code for a " +
 	"well-specified function, bulk per-item jobs. " +
 	"Not for: judgment, multi-step reasoning, secrets, or large context. " +
-	"Pass file paths in `files` instead of pasting content: the local model reads text Claude never loads. " +
+	"Pass file paths in `files` instead of pasting content: the local model reads text your harness never loads. " +
 	"Prefill is slow, so long inputs mean long waits (400 KB per file, 1 MB total). " +
 	"Always review the output; it can be wrong. %s" +
 	"kane: a 4B model on the iPhone wired to olympus (~10 tok/s, ~18,000 input characters at most), " +

@@ -29,9 +29,9 @@ type State struct {
 // NewState builds the tools state: an HTTP client bounded by meshTimeout, an
 // empty model cache, the real model fetcher, and the mesh endpoint resolved
 // once from LOCAL_LLM_BASE_URL.
-func NewState() State {
+func NewState(client *http.Client) State {
 	return State{
-		client:         request.Client(),
+		client:         client,
 		modelsUrl:      modelsUrl(),
 		detailsUrl:     detailsUrl(),
 		detailsHeaders: detailsHeader(),
